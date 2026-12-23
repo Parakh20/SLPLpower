@@ -1,0 +1,100 @@
+// Database access for the employee tools. Uses Neon's HTTP driver, so there is
+// no connection pool to manage between function invocations.
+// Required environment variable: DATABASE_URL (set by the Neon integration).
+
+const SCHEMA_LOCK = 72015;
+
+// One DO block is one statement, so the driver can send it in a single request.
+// The advisory lock stops two cold starts from creating tables at once.
+const SCHEMA = `DO $schema$ BEGIN
+PERFORM pg_advisory_xact_lock(${SCHEMA_LOCK});
+CREATE TABLE IF NOT EXISTS users (
+  id integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  login text NOT NULL UNIQUE,
+  name text NOT NULL,
+  role text NOT NULL CHECK (role IN ('employee', 'store', 'admin')),
+  password_hash text NOT NULL,
+  must_change boolean NOT NULL DEFAULT true,
+  active boolean NOT NULL DEFAULT true,
+  version integer NOT NULL DEFAULT 1,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS sessions (
+  token_hash text PRIMARY KEY,
+  user_id integer NOT NULL REFERENCES users (id),
+  expires_at timestamptz NOT NULL
+);
+CREATE INDEX IF NOT EXISTS sessions_user_idx ON sessions (user_id);
+CREATE TABLE IF NOT EXISTS login_attempts (
+  login text NOT NULL,
+  ip text NOT NULL,
+  at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS login_attempts_at_idx ON login_attempts (at);
+CREATE TABLE IF NOT EXISTS kits (
+  id integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  kit_number text NOT NULL,
+  name text NOT NULL,
+  make_model text NOT NULL DEFAULT '',
+  serial_number text NOT NULL DEFAULT '',
+  location text NOT NULL DEFAULT '',
+  holder text NOT NULL DEFAULT '',
+  status text NOT NULL,
+  condition text NOT NULL,
+  cal_last date,
+  cal_due date,
+  cal_certificate text NOT NULL DEFAULT '',
+  notes text NOT NULL DEFAULT '',
+  items jsonb NOT NULL DEFAULT '[]',
+  version integer NOT NULL DEFAULT 1,
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE UNIQUE INDEX IF NOT EXISTS kits_number_idx ON kits (lower(kit_number));
+CREATE TABLE IF NOT EXISTS kit_events (
+  id integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  kit_id integer NOT NULL,
+  kit_number text NOT NULL,
+  user_name text NOT NULL,
+  action text NOT NULL,
+  changes jsonb NOT NULL DEFAULT '[]',
+  at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS kit_events_kit_idx ON kit_events (kit_id, id DESC);
+END $schema$`;
+
+let query = null;
+let ready = null;
+
+function connect() {
+  const url = process.env.DATABASE_URL || process.env.POSTGRES_URL;
+  if (!url) return null;
+  const { neon } = require('@neondatabase/serverless');
+  const sql = neon(url);
+  return (text, params) => sql.query(text, params);
+}
+
+function isConfigured() {
+  if (!query) query = connect();
+  return Boolean(query);
+}
+
+// run(text, params) -> rows. Creates the tables on the first call per instance.
+async function run(text, params = []) {
+  if (!isConfigured()) throw new Error('DATABASE_URL is not configured');
+  if (!ready) {
+    ready = query(SCHEMA, []).catch((err) => {
+      ready = null;
+      throw err;
+    });
+  }
+  await ready;
+  return query(text, params);
+}
+
+// Tests and the local dev server supply their own database here.
+function useDatabase(queryFunction) {
+  query = queryFunction;
+  ready = null;
+}
+
+module.exports = { run, isConfigured, useDatabase };

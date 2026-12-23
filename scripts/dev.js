@@ -1,0 +1,54 @@
+// Local preview of the site and the employee tools: npm run dev
+// Uses an in-memory Postgres, so everything is forgotten when it stops.
+
+const http = require('node:http');
+const fs = require('node:fs/promises');
+const path = require('node:path');
+const { PGlite } = require('@electric-sql/pglite');
+const db = require('../api/_lib/db');
+const { headers: headerRules } = require('../vercel.json');
+
+const ROOT = path.join(__dirname, '..');
+const PORT = Number(process.env.PORT) || 3000;
+const ROUTES = ['session', 'users', 'kits'];
+const TYPES = {
+  '.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript', '.png': 'image/png',
+  '.ico': 'image/x-icon', '.webmanifest': 'application/manifest+json',
+};
+
+process.env.SETUP_CODE ||= 'local-setup-code';
+const pg = new PGlite();
+db.useDatabase(async (text, params) => (await pg.query(text, params)).rows);
+
+const withHelpers = (res) => Object.assign(res, {
+  status(code) { res.statusCode = code; return res; },
+  json(value) { res.setHeader('Content-Type', 'application/json'); res.end(JSON.stringify(value)); return res; },
+});
+
+async function serveFile(pathname, res) {
+  const wanted = path.join(ROOT, path.normalize(pathname));
+  if (!wanted.startsWith(ROOT)) return res.writeHead(403).end();
+  const file = path.extname(wanted) ? wanted : path.join(wanted, 'index.html');
+  try {
+    const content = await fs.readFile(file);
+    res.setHeader('Content-Type', TYPES[path.extname(file)] || 'application/octet-stream');
+    return res.end(content);
+  } catch {
+    return res.writeHead(404).end('Not found');
+  }
+}
+
+http.createServer((req, res) => {
+  const url = new URL(req.url, 'http://localhost');
+  const name = url.pathname.replace('/api/', '');
+  if (ROUTES.includes(name)) {
+    req.query = Object.fromEntries(url.searchParams);
+    return require('../api/' + name)(req, withHelpers(res));
+  }
+  if (url.pathname.startsWith('/employees')) {
+    headerRules[0].headers.forEach(({ key, value }) => res.setHeader(key, value));
+  }
+  return serveFile(url.pathname, res);
+}).listen(PORT, () => {
+  process.stdout.write(`http://localhost:${PORT}/employees  setup code: ${process.env.SETUP_CODE}\n`);
+});

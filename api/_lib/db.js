@@ -118,6 +118,8 @@ CREATE TABLE IF NOT EXISTS pass_settings (
   gm_name text NOT NULL DEFAULT ''
 );
 INSERT INTO pass_settings (id) VALUES (1) ON CONFLICT DO NOTHING;
+ALTER TABLE pass_settings ADD COLUMN IF NOT EXISTS reminder_email text NOT NULL DEFAULT '';
+ALTER TABLE pass_settings ADD COLUMN IF NOT EXISTS reminded_on date;
 END $schema$`;
 
 let query = null;

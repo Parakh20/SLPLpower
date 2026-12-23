@@ -10,7 +10,7 @@ const { headers: headerRules } = require('../vercel.json');
 
 const ROOT = path.join(__dirname, '..');
 const PORT = Number(process.env.PORT) || 3000;
-const ROUTES = ['session', 'users', 'kits', 'passes'];
+const ROUTES = ['session', 'users', 'kits', 'passes', 'admin'];
 const TYPES = {
   '.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript', '.png': 'image/png',
   '.ico': 'image/x-icon', '.webmanifest': 'application/manifest+json',

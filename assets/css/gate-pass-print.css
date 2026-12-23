@@ -20,3 +20,8 @@ thead{display:table-header-group}tr{break-inside:avoid}
 .receipt .code{text-align:center;margin-top:4mm}.receipt .code .bar{width:72mm;height:11mm;display:block}
 .receipt .void{font-size:26pt}
 @media print{body{background:#fff}.tools{display:none}.paper{margin:0}.a4 .paper{width:auto;padding:0}}
+/* equipment stickers */
+.stickers .paper{width:210mm;padding:12mm;display:grid;grid-template-columns:repeat(4,1fr);gap:3mm}
+.label{border:1px dashed #999;padding:2mm;text-align:center;break-inside:avoid;font-size:7.5pt;overflow:hidden}
+.label .bar{width:100%;height:9mm;display:block}.label b{display:block;font-size:11pt}.label span{display:block}
+@media print{.stickers .paper{width:auto;padding:0}}

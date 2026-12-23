@@ -1,5 +1,6 @@
 // Kits register: list, search, details with history, and the edit form.
 
+import { downloadCsv } from './csv.js';
 import { api, field, form, formatDate, h, openDialog, saveOrRefresh, select, sentence, toast } from './ui.js';
 
 const DUE_SOON_DAYS = 30;
@@ -10,6 +11,15 @@ const BLANK = {
   kit_number: '', name: '', make_model: '', serial_number: '', location: '', assigned_to: '', holder: '',
   status: 'available', condition: 'good', cal_last: '', cal_due: '', cal_certificate: '', notes: '', items: [],
 };
+
+const CSV_COLUMNS = [
+  ['ID', 'kit_number'], ['Name', 'name'], ['Make and model', 'make_model'], ['Serial number', 'serial_number'],
+  ['Status', 'status'], ['Condition', 'condition'], ['Location', 'location'], ['Assigned to', 'assigned_to'],
+  ['With', 'holder'], ['Gate pass', 'pass_number'], ['Site', 'pass_site'], ['Last calibrated', 'cal_last'],
+  ['Calibration due', 'cal_due'], ['Certificate number', 'cal_certificate'],
+  ['Contents', (kit) => kit.items.map((item) => item.qty + ' x ' + item.name + (item.state === 'ok' ? '' : ' (' + item.state + ')')).join('; ')],
+  ['Notes', 'notes'],
+];
 
 const isActive = (kit) => kit.status !== 'retired';
 const hasFault = (kit) => kit.condition !== 'good' || kit.items.some((item) => item.state !== 'ok');
@@ -166,6 +176,7 @@ function kitRow(kit, open) {
 export async function showKits(main, user) {
   let kits = [];
   let filter = FILTERS[0];
+  let shown = [];
   const canEdit = user.role !== 'employee';
   const search = h('input', { type: 'search', 'aria-label': 'Search kits', placeholder: 'Search number, name, serial, person or site', oninput: () => draw() });
   const filters = h('div', { class: 'filters', role: 'group', 'aria-label': 'Show' });
@@ -178,7 +189,7 @@ export async function showKits(main, user) {
 
   function draw() {
     const words = search.value.toLowerCase().split(/\s+/).filter(Boolean);
-    const shown = kits.filter((kit) => filter.test(kit) && words.every((word) => searchText(kit).includes(word)));
+    shown = kits.filter((kit) => filter.test(kit) && words.every((word) => searchText(kit).includes(word)));
     filters.replaceChildren(...FILTERS.map((option) => h('button', {
       type: 'button', 'aria-pressed': String(option === filter), onclick: () => { filter = option; draw(); },
     }, option.label, h('b', {}, String(kits.filter(option.test).length)))));
@@ -192,9 +203,15 @@ export async function showKits(main, user) {
       h('tbody', {}, shown.map((kit) => kitRow(kit, () => showKit(kit, user, load))))));
   }
 
+  const download = () => downloadCsv('slpl-kits', CSV_COLUMNS, shown);
+  const stickers = () => window.open('/employees/stickers.html?ids=' + shown.map((kit) => kit.id).join(','), '_blank', 'noopener');
+
   await load();
   main.replaceChildren(
     h('div', { class: 'page-head' }, h('h1', {}, 'Kits'),
       canEdit && h('button', { type: 'button', class: 'primary', onclick: () => kitForm(BLANK, load) }, 'Add kit')),
-    search, filters, results);
+    search, filters, results,
+    h('div', { class: 'actions' },
+      h('button', { type: 'button', onclick: download }, 'Download this list for Excel'),
+      canEdit && h('button', { type: 'button', onclick: stickers }, 'Print stickers for this list')));
 }

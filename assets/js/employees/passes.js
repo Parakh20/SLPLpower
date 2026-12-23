@@ -1,5 +1,6 @@
 // Gate passes: what is out, the register, and receiving kits back.
 
+import { downloadCsv } from './csv.js';
 import { api, field, form, formatDate, h, openDialog, saveOrRefresh, toast } from './ui.js';
 import { conditionSelect, passForm, todayInIndia } from './pass-form.js';
 
@@ -26,6 +27,14 @@ const searchText = (pass) => [pass.number, pass.fy + '/' + pass.num, pass.issued
   ...pass.items.flatMap((item) => [item.kit_number, item.name, item.make_model, item.serial_number])].join(' ').toLowerCase();
 const dateTime = (value) => new Date(value).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Kolkata' });
 const itemText = (item) => [item.name, item.make_model].filter(Boolean).join(' · ');
+
+const CSV_COLUMNS = [
+  ['Gate pass', 'number'], ['Status', 'state'], ['Issued on', 'issued_on'], ['Issued by', 'issued_by'], ['Issued to', 'issued_to'],
+  ['Designation', 'designation'], ['Contact', 'contact'], ['Site', 'site_name'], ['Location', 'site_location'], ['Purpose', 'purpose'],
+  ['Due back', 'expected_return'], ['Equipment ID', 'kit_number'], ['Name', 'name'], ['Make and model', 'make_model'],
+  ['Serial number', 'serial_number'], ['Condition out', 'cond_out'], ['Returned on', 'returned_on'], ['Condition in', 'cond_in'],
+  ['Received by', 'received_by'], ['Return note', 'return_note'], ['Cancel reason', 'cancel_reason'],
+];
 
 function slip(pass, open) {
   const [state, label] = status(pass);
@@ -133,6 +142,7 @@ export async function showPasses(main, user) {
   let passes = [];
   let settings = {};
   let filter = FILTERS[0];
+  let shown = [];
   const canEdit = user.role !== 'employee';
   const filters = h('div', { class: 'filters', role: 'group', 'aria-label': 'Show' });
   const results = h('div', {});
@@ -150,7 +160,7 @@ export async function showPasses(main, user) {
   function draw() {
     const words = search.value.toLowerCase().split(/\s+/).filter(Boolean);
     // A search looks through every pass, not only the ones out now.
-    const shown = passes.filter((pass) => (words.length ? words.every((word) => searchText(pass).includes(word)) : filter.test(pass)));
+    shown = passes.filter((pass) => (words.length ? words.every((word) => searchText(pass).includes(word)) : filter.test(pass)));
     filters.replaceChildren(...FILTERS.map((option) => h('button', {
       type: 'button', 'aria-pressed': String(option === filter && !words.length),
       onclick: () => { filter = option; search.value = ''; draw(); },
@@ -159,12 +169,17 @@ export async function showPasses(main, user) {
     results.replaceChildren(...(shown.length ? shown.map((pass) => slip(pass, () => open(pass.id))) : [h('p', { class: 'empty' }, empty)]));
   }
 
+  // One line per kit, as in the old Excel sheet.
+  const download = () => downloadCsv('slpl-gate-passes', CSV_COLUMNS,
+    shown.flatMap((pass) => pass.items.map((item) => ({ ...pass, ...item, state: status(pass)[1] }))));
+
   await reload();
   main.replaceChildren(
     h('div', { class: 'page-head' }, h('h1', {}, 'Gate passes'),
       canEdit && h('button', { type: 'button', class: 'primary', onclick: () => issue() }, 'New gate pass')),
     search, filters, results,
-    canEdit && h('div', { class: 'actions' },
-      h('button', { type: 'button', onclick: () => issue({ isOld: true }) }, 'Enter an old paper pass'),
-      user.role === 'admin' && h('button', { type: 'button', onclick: () => settingsForm(settings, reload) }, 'Settings')) || '');
+    h('div', { class: 'actions' },
+      canEdit && h('button', { type: 'button', onclick: () => issue({ isOld: true }) }, 'Enter an old paper pass'),
+      h('button', { type: 'button', onclick: download }, 'Download this list for Excel'),
+      user.role === 'admin' && h('button', { type: 'button', onclick: () => settingsForm(settings, reload) }, 'Settings')));
 }

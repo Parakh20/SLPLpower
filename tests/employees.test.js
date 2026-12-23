@@ -124,6 +124,20 @@ test('temporary passwords must be replaced, which ends older sessions', async (t
   assert.equal((await call(kits, 'GET', { cookie: first.cookie })).status, 401);
 });
 
+test('an admin reset made during a password change wins', async (t) => {
+  await fresh(t);
+  const { cookie } = await signIn('boss');
+  const real = db.run;
+  t.after(() => { db.run = real; });
+  db.run = async (text, params) => {
+    if (text.includes('AND password_hash = $3')) await real("UPDATE users SET password_hash = 'reset'");
+    return real(text, params);
+  };
+  const body = { action: 'password', current: PASSWORD, password: 'a different password' };
+  const result = await call(session, 'POST', { cookie, body });
+  assert.deepEqual([result.status, result.setCookie], [409, '']);
+});
+
 test('roles limit who can edit, delete and manage employees', async (t) => {
   const admin = await fresh(t);
   const employee = await addPerson(admin, 'worker', 'employee');

@@ -82,10 +82,13 @@ async function changePassword({ req, res, body }) {
   if (problem) throw new HttpError(400, problem);
   if (body.password === current) throw new HttpError(400, 'Choose a password you have not just used.');
 
-  await db.run('UPDATE users SET password_hash = $2, must_change = false WHERE id = $1', [
-    session.id,
-    await auth.hashPassword(body.password),
-  ]);
+  // Matching the verified hash means an admin reset made meanwhile wins.
+  const [changed] = await db.run(
+    `UPDATE users SET password_hash = $2, must_change = false, version = version + 1
+      WHERE id = $1 AND password_hash = $3 AND active RETURNING id`,
+    [session.id, await auth.hashPassword(body.password), user.password_hash]
+  );
+  if (!changed) throw new HttpError(409, 'Your login was changed by an admin. Please sign in again.');
   await auth.endAllSessions(session.id);
   await auth.clearAttempts(session.login, ip);
   await auth.startSession(res, session.id);

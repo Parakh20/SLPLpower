@@ -29,9 +29,12 @@ async function serveFile(pathname, res) {
   const wanted = path.join(ROOT, path.normalize(pathname));
   if (!wanted.startsWith(ROOT)) return res.writeHead(403).end();
   const file = path.extname(wanted) ? wanted : path.join(wanted, 'index.html');
+  // Only site files: never .env, .git or anything else hidden.
+  const isHidden = path.relative(ROOT, file).split(path.sep).some((part) => part.startsWith('.'));
+  if (isHidden || !TYPES[path.extname(file)]) return res.writeHead(404).end('Not found');
   try {
     const content = await fs.readFile(file);
-    res.setHeader('Content-Type', TYPES[path.extname(file)] || 'application/octet-stream');
+    res.setHeader('Content-Type', TYPES[path.extname(file)]);
     return res.end(content);
   } catch {
     return res.writeHead(404).end('Not found');
@@ -49,6 +52,6 @@ http.createServer((req, res) => {
     headerRules[0].headers.forEach(({ key, value }) => res.setHeader(key, value));
   }
   return serveFile(url.pathname, res);
-}).listen(PORT, () => {
+}).listen(PORT, '127.0.0.1', () => {
   process.stdout.write(`http://localhost:${PORT}/employees  setup code: ${process.env.SETUP_CODE}\n`);
 });

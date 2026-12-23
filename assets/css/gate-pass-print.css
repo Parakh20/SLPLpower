@@ -1,0 +1,22 @@
+@page{size:A4;margin:10mm 12mm}
+*{box-sizing:border-box}
+body{margin:0;font:10.5pt/1.3 Arial,Helvetica,sans-serif;color:#000;background:#dfe5ef}
+.tools{padding:12px;text-align:center;font:15px Arial,sans-serif}.tools button{font:600 15px Arial,sans-serif;background:#182966;color:#fff;border:0;border-radius:6px;padding:10px 26px;cursor:pointer}
+.paper{background:#fff;margin:0 auto 24px;position:relative}
+.a4 .paper{width:210mm;padding:12mm}
+h1{font-size:15pt;text-align:center;margin:0 0 3mm}h2{font-size:10.5pt;margin:4mm 0 1.5mm}
+.a4 table{border-collapse:collapse;width:100%}.a4 th,.a4 td{border:1px solid #000;padding:1mm 2mm}
+.meta th,.eq th{white-space:nowrap}.meta th{text-align:right;font-weight:700}.c1{width:42%}.c2{width:28%}.c3{width:30%}.meta .gp{font-weight:700}.lg{text-align:center;vertical-align:middle}.lg img{width:44mm;display:block;margin:auto}
+.eq td{text-align:center;height:6.6mm;overflow-wrap:anywhere}.eq th:nth-child(1){width:8%}.eq th:nth-child(2){width:16%}.eq th:nth-child(4){width:24%}.eq th:last-child{width:13%}
+thead{display:table-header-group}tr{break-inside:avoid}
+.a4 .tot{text-align:right;margin:1.5mm 0 0;font-weight:700}
+.signs{break-inside:avoid}.sg td,.sg tr+tr th{height:9mm}.sg th{width:34%}.sg td{width:33%}
+.a4 .code{margin-top:2.5mm}.a4 .code .bar{width:62mm;height:9mm;display:block}
+.void{position:absolute;top:38%;left:0;right:0;text-align:center;font:900 54pt Arial,sans-serif;color:rgba(0,0,0,.2);transform:rotate(-24deg);pointer-events:none}
+.receipt{font-size:9pt}.receipt .paper{width:80mm;padding:3mm 4mm}.receipt .logo{display:block;width:42mm;margin:0 auto 2mm;}.receipt h1{font-size:10.5pt;margin-bottom:2.5mm}
+.receipt dl{margin:0}.receipt dl div{display:flex;gap:1.5mm;margin-bottom:.6mm}.receipt dt{font-weight:700;white-space:nowrap}.receipt dd{margin:0;overflow-wrap:anywhere}
+.receipt table{border-collapse:collapse;width:100%;margin-top:2.5mm}.receipt th{border-top:1px solid #000;border-bottom:1px solid #000;text-align:left}.receipt td,.receipt th{padding:.8mm 1mm;vertical-align:top;overflow-wrap:anywhere}.receipt td{border-bottom:1px dashed #000}.receipt td:nth-child(-n+2),.receipt th{white-space:nowrap}
+.receipt .tot{font-weight:700;margin:2mm 0}.receipt .sig{border-top:1px solid #000;margin:12mm 0 0;padding-top:.8mm;text-align:center}
+.receipt .code{text-align:center;margin-top:4mm}.receipt .code .bar{width:72mm;height:11mm;display:block}
+.receipt .void{font-size:26pt}
+@media print{body{background:#fff}.tools{display:none}.paper{margin:0}.a4 .paper{width:auto;padding:0}}

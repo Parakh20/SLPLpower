@@ -102,8 +102,8 @@ Vercel and Postgres (next section).
 ### Employee tools
 
 `/employees` is a static page (`employees/`, `assets/js/employees/`,
-`assets/css/employees.css`) that calls `api/session.js`, `api/users.js` and
-`api/kits.js`. Set these in the Vercel project settings:
+`assets/css/employees.css`) that calls `api/session.js`, `api/users.js`,
+`api/kits.js` and `api/passes.js`. Set these in the Vercel project settings:
 
     DATABASE_URL   added automatically when you connect a Neon database
     SETUP_CODE     a random secret, 12+ characters, used once
@@ -113,9 +113,15 @@ admin login. Then remove `SETUP_CODE`. Tables are created on first use.
 
 | Role     | Can do                                                    |
 | -------- | --------------------------------------------------------- |
-| Employee | View kits, contents, calibration dates and history        |
-| Store    | Also add and edit kits                                    |
-| Admin    | Also delete kits, add employees and reset their passwords |
+| Employee | Look up and print gate passes, view kits and history      |
+| Store    | Also issue, receive and extend passes, add and edit kits  |
+| Admin    | Also cancel passes, change settings, delete kits, and     |
+|          | manage logins                                             |
+
+Issuing a gate pass marks its kits as out and records who has them. Receiving
+or cancelling puts them back in stock. Passes print on A4 or 80 mm receipt
+paper from `employees/print.html`. Numbers restart at 1 each April; an admin
+can change the next number under Gate passes > Settings.
 
 This repository is public. Never commit employee names, serial numbers or the
 setup code.

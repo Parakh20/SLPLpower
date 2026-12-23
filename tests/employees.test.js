@@ -152,7 +152,7 @@ test('roles limit who can edit, delete and manage employees', async (t) => {
   assert.equal((await call(kits, 'DELETE', { cookie: store.cookie, body: { id } })).status, 403);
   assert.equal((await call(users, 'GET', { cookie: store.cookie })).status, 403);
   assert.equal((await call(kits, 'DELETE', { cookie: admin, body: { id } })).status, 200);
-  assert.equal((await call(kits, 'DELETE', { cookie: admin, body: { id } })).status, 404);
+  assert.equal((await call(kits, 'DELETE', { cookie: admin, body: { id } })).status, 409);
 });
 
 test('kit edits keep history and refuse stale or duplicate saves', async (t) => {

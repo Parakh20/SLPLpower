@@ -4,7 +4,7 @@ const { clean, cleanText } = require('./mail');
 const { HttpError } = require('./route');
 
 const STATUSES = ['available', 'in use', 'under repair', 'retired'];
-const CONDITIONS = ['good', 'needs attention', 'damaged'];
+const CONDITIONS = ['good', 'faulty', 'damaged'];
 const ITEM_STATES = ['ok', 'missing', 'damaged'];
 const MAX_ITEMS = 100;
 const MAX_QUANTITY = 9999;
@@ -15,6 +15,7 @@ const LABELS = {
   make_model: 'Make and model',
   serial_number: 'Serial number',
   location: 'Location',
+  assigned_to: 'Assigned to',
   holder: 'With',
   status: 'Status',
   condition: 'Condition',
@@ -30,6 +31,7 @@ function choice(value, options, message) {
   return value;
 }
 
+// Shared with gate passes.
 function readDate(value, label) {
   if (value === null || value === undefined || value === '') return null;
   const isDate = typeof value === 'string' && /^(19|20)\d\d-\d\d-\d\d$/.test(value);
@@ -61,6 +63,7 @@ function readKit(body) {
     make_model: clean(body.make_model, 120),
     serial_number: clean(body.serial_number, 80),
     location: clean(body.location, 120),
+    assigned_to: clean(body.assigned_to, 120),
     holder: clean(body.holder, 120),
     status: choice(body.status, STATUSES, 'Choose a status.'),
     condition: choice(body.condition, CONDITIONS, 'Choose a condition.'),
@@ -92,4 +95,4 @@ function changesBetween(before, after) {
     .map((field) => ({ label: LABELS[field], from: describe(before[field]), to: describe(after[field]) }));
 }
 
-module.exports = { readKit, changesBetween };
+module.exports = { CONDITIONS, choice, readDate, readKit, changesBetween };

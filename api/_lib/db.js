@@ -60,6 +60,64 @@ CREATE TABLE IF NOT EXISTS kit_events (
   at timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS kit_events_kit_idx ON kit_events (kit_id, id DESC);
+ALTER TABLE kits ADD COLUMN IF NOT EXISTS assigned_to text NOT NULL DEFAULT '';
+ALTER TABLE kits ADD COLUMN IF NOT EXISTS pass_id integer;
+CREATE TABLE IF NOT EXISTS passes (
+  id integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  fy text NOT NULL,
+  num integer NOT NULL,
+  number text NOT NULL UNIQUE,
+  issued_at timestamptz NOT NULL,
+  issued_by text NOT NULL,
+  issued_to text NOT NULL,
+  designation text NOT NULL,
+  contact text NOT NULL,
+  site_name text NOT NULL,
+  site_location text NOT NULL,
+  expected_return date,
+  purpose text NOT NULL,
+  sign_manager text NOT NULL,
+  sign_gm text NOT NULL,
+  sign_other text NOT NULL,
+  created_by text NOT NULL,
+  cancelled_at timestamptz,
+  cancelled_by text,
+  cancel_reason text,
+  version integer NOT NULL DEFAULT 1,
+  UNIQUE (fy, num)
+);
+CREATE TABLE IF NOT EXISTS pass_items (
+  id integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  pass_id integer NOT NULL REFERENCES passes (id),
+  sn integer NOT NULL,
+  kit_id integer NOT NULL,
+  kit_number text NOT NULL,
+  name text NOT NULL,
+  make_model text NOT NULL,
+  serial_number text NOT NULL,
+  cond_out text NOT NULL,
+  returned_on date,
+  cond_in text,
+  received_by text,
+  return_note text
+);
+CREATE INDEX IF NOT EXISTS pass_items_pass_idx ON pass_items (pass_id);
+CREATE TABLE IF NOT EXISTS pass_events (
+  id integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  pass_id integer NOT NULL REFERENCES passes (id),
+  user_name text NOT NULL,
+  detail text NOT NULL,
+  at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS pass_events_pass_idx ON pass_events (pass_id);
+CREATE TABLE IF NOT EXISTS pass_numbers (fy text PRIMARY KEY, next integer NOT NULL);
+CREATE TABLE IF NOT EXISTS pass_settings (
+  id integer PRIMARY KEY CHECK (id = 1),
+  store_name text NOT NULL DEFAULT '',
+  manager_name text NOT NULL DEFAULT '',
+  gm_name text NOT NULL DEFAULT ''
+);
+INSERT INTO pass_settings (id) VALUES (1) ON CONFLICT DO NOTHING;
 END $schema$`;
 
 let query = null;

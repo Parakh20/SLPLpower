@@ -3,9 +3,11 @@
 
 import { api, field, form, h, openDialog, toast } from './ui.js';
 import { showKits } from './kits.js';
+import { showPasses } from './passes.js';
 import { showPeople } from './people.js';
 
 const TOOLS = [
+  { id: 'passes', label: 'Gate passes', show: showPasses, roles: ['employee', 'store', 'admin'] },
   { id: 'kits', label: 'Kits', show: showKits, roles: ['employee', 'store', 'admin'] },
   { id: 'people', label: 'Employees', show: showPeople, roles: ['admin'] },
 ];

@@ -1,2 +1,6 @@
 # Keep CI config out of the deployed site.
 .github/
+
+# Local tooling, not part of the site.
+tests/
+scripts/

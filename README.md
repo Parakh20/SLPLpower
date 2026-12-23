@@ -22,8 +22,10 @@ small Vercel serverless functions behind the contact and careers forms.
 - **Forms:** `api/enquiry.js` and `api/apply.js` are Vercel functions that
   validate input and send mail through Resend's REST API (no npm
   dependencies). The careers form accepts a CV attachment.
-- **Tests:** `tests/api.test.js`, Node's built-in test runner, with `fetch`
-  stubbed so Resend is never called.
+- **Employee tools:** `/employees`, a login-protected kits register backed by
+  Postgres. See "Employee tools" below.
+- **Tests:** Node's built-in test runner. `fetch` is stubbed so Resend is never
+  called, and the employee tools run against an in-memory Postgres.
 - **CI:** GitHub Actions runs an offline link check over every page
   (lychee: relative links, assets and `#fragments`) and the form handler tests.
 - **Hosting:** Vercel (static files served from the repo root, `/api/*` as
@@ -37,9 +39,15 @@ Pages and assets only (the forms need the Vercel runtime and a Resend key):
     python3 -m http.server 8000
     # open http://localhost:8000
 
-Run the form handler tests (Node 22+; the quoted glob needs it):
+Run the API tests (Node 22+):
 
-    node --test 'tests/*.test.js'
+    npm ci
+    npm test
+
+Run the site with the employee tools and a throwaway in-memory database:
+
+    npm run dev
+    # open http://localhost:3000/employees, setup code: local-setup-code
 
 Regenerate pages after editing `build.py`:
 
@@ -88,7 +96,34 @@ Point your 404 handler at `404.html`. On Apache:
 ## Deploying
 
 Upload the whole folder to your web root. `index.html` is the home page.
-Nothing here needs PHP, a database, or a plugin.
+The public pages need no PHP, database or plugin. The employee tools need
+Vercel and Postgres (next section).
+
+### Employee tools
+
+`/employees` is a static page (`employees/`, `assets/js/employees/`,
+`assets/css/employees.css`) that calls `api/session.js`, `api/users.js` and
+`api/kits.js`. Set these in the Vercel project settings:
+
+    DATABASE_URL   added automatically when you connect a Neon database
+    SETUP_CODE     a random secret, 12+ characters, used once
+
+After deploying, open `/employees`, enter the setup code and create the first
+admin login. Then remove `SETUP_CODE`. Tables are created on first use.
+
+| Role     | Can do                                                    |
+| -------- | --------------------------------------------------------- |
+| Employee | View kits, contents, calibration dates and history        |
+| Store    | Also add and edit kits                                    |
+| Admin    | Also delete kits, add employees and reset their passwords |
+
+This repository is public. Never commit employee names, serial numbers or the
+setup code.
+
+To add a tool, write a `show` function like the one in `kits.js`, list it in
+`TOOLS` in `app.js`, and guard its endpoint with `route()` roles.
+
+### Replacing WordPress
 
 If you keep WordPress on the domain, this replaces it — set up 301 redirects
 from the old URLs (`/services/`, `/about-us/`, `/service/*`, `/portfolio/*`)

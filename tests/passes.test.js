@@ -41,7 +41,7 @@ async function setUp(t) {
   t.after(async () => { db.useDatabase(null); await pg.close(); });
   db.useDatabase(async (text, params) => (await pg.query(text, params)).rows);
   const [admin, store, employee] = [await signedIn('admin'), await signedIn('store'), await signedIn('employee')];
-  const settings = await call(passesApi, 'POST', admin, { action: 'settings', next: 161, store_name: 'S', manager_name: 'M', gm_name: 'G' });
+  const settings = await call(passesApi, 'POST', admin, { action: 'settings', next: 161, seen: 1, store_name: 'S', manager_name: 'M', gm_name: 'G' });
   assert.equal(settings.status, 200);
   const kits = [];
   for (const number of ['1001', '1002', '1003']) {
@@ -156,6 +156,17 @@ test('old paper passes keep their number and date', async (t) => {
   assert.equal((await act(store, 'issue', request([kits[1]]))).body.pass.num, 161);
 });
 
+test('an open pass stays listed however many newer ones there are', async (t) => {
+  const { store, kits, act } = await setUp(t);
+  const { pass } = (await act(store, 'issue', request([kits[0]], { old: true, num: 1, issued_date: '2020-05-01', expected_return: '' }))).body;
+  await db.run(`INSERT INTO passes (fy, num, number, issued_at, issued_by, issued_to, designation, contact, site_name,
+      site_location, purpose, sign_manager, sign_gm, sign_other, created_by)
+    SELECT 'x', n, 'x' || n, now(), '', '', '', '', '', '', '', '', '', '', '' FROM generate_series(1, 1001) n`);
+  const { passes } = (await call(passesApi, 'GET', store)).body;
+  assert.equal(passes.length, 1001);
+  assert.equal(passes.at(-1).id, pass.id);
+});
+
 test('employees can look up passes but not change them', async (t) => {
   const { store, employee, kits, act } = await setUp(t);
   await act(store, 'issue', request([kits[0]]));
@@ -179,9 +190,12 @@ test('incomplete gate passes are refused', async (t) => {
 test('the next number cannot go back over used ones', async (t) => {
   const { admin, kits, act } = await setUp(t);
   await act(admin, 'issue', request([kits[0]]));
-  assert.equal((await act(admin, 'settings', { next: 161 })).status, 409);
-  assert.equal((await act(admin, 'settings', { next: 0 })).status, 400);
-  assert.equal((await act(admin, 'settings', { next: 300 })).body.settings.next, 300);
+  assert.equal((await act(admin, 'settings', { next: 161, seen: 162 })).status, 409);
+  assert.equal((await act(admin, 'settings', { next: 0, seen: 162 })).status, 400);
+  assert.equal((await act(admin, 'settings', { next: 300, seen: 161 })).status, 409);
+  const renamed = await act(admin, 'settings', { next: 161, seen: 161, gm_name: 'New GM' });
+  assert.deepEqual([renamed.body.settings.next, renamed.body.settings.gm_name], [162, 'New GM']);
+  assert.equal((await act(admin, 'settings', { next: 300, seen: 162 })).body.settings.next, 300);
 });
 
 test('a kit that is out keeps its holder on edit and cannot be deleted', async (t) => {

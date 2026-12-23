@@ -51,8 +51,12 @@ async function read({ req }) {
     const events = await db.run('SELECT id, user_name, detail, at FROM pass_events WHERE pass_id = $1 ORDER BY id DESC', [pass.id]);
     return { pass, events };
   }
+  // The newest passes, plus every older one with kits still out.
   const [passes, settings] = await Promise.all([
-    db.run(`${SELECT_PASS} ORDER BY p.issued_at DESC, p.id DESC LIMIT ${MAX_PASSES}`),
+    db.run(`${SELECT_PASS}
+      WHERE p.id IN (SELECT id FROM passes ORDER BY issued_at DESC, id DESC LIMIT ${MAX_PASSES})
+         OR (p.cancelled_at IS NULL AND EXISTS (SELECT 1 FROM pass_items i WHERE i.pass_id = p.id AND i.returned_on IS NULL))
+      ORDER BY p.issued_at DESC, p.id DESC`),
     getSettings(),
   ]);
   return { passes, settings };
@@ -223,22 +227,29 @@ async function cancel({ user, body }) {
   return finish(rows, pass.id);
 }
 
-async function saveSettings({ user, body }) {
-  requireAdmin(user);
-  const next = Number(body.next);
-  if (!Number.isInteger(next) || next < 1 || next > 999999) throw new HttpError(400, 'The next number must be a whole number.');
-  const fy = financialYear(today());
+// seen is the next number the admin was shown. The counter moves only if the
+// admin changed it and nobody has issued a pass since, so it never goes back.
+async function changeNextNumber(next, seen) {
   const [saved] = await db.run(
     `WITH fits AS (
        SELECT 1 AS yes WHERE NOT EXISTS (SELECT 1 FROM passes WHERE fy = $1 AND num >= $2::int)
-     ), numbered AS (
-       INSERT INTO pass_numbers (fy, next) SELECT $1, $2::int FROM fits
-       ON CONFLICT (fy) DO UPDATE SET next = excluded.next RETURNING next
      )
-     UPDATE pass_settings SET store_name = $3, manager_name = $4, gm_name = $5 FROM numbered RETURNING id`,
-    [fy, next, clean(body.store_name, 80), clean(body.manager_name, 80), clean(body.gm_name, 80)]
+     INSERT INTO pass_numbers (fy, next) SELECT $1, $2::int FROM fits
+     ON CONFLICT (fy) DO UPDATE SET next = excluded.next WHERE pass_numbers.next = $3::int RETURNING next`,
+    [financialYear(today()), next, seen]
   );
-  if (!saved) throw new HttpError(409, 'A gate pass with that number or a higher one already exists this year.');
+  if (!saved) throw new HttpError(409, 'That number is already used, or a gate pass was just issued. Reopen Settings and check it.');
+}
+
+async function saveSettings({ user, body }) {
+  requireAdmin(user);
+  const [next, seen] = [Number(body.next), Number(body.seen)];
+  const isNumber = (value) => Number.isInteger(value) && value >= 1 && value <= 999999;
+  if (!isNumber(next) || !isNumber(seen)) throw new HttpError(400, 'The next number must be a whole number.');
+  if (next !== seen) await changeNextNumber(next, seen);
+  await db.run('UPDATE pass_settings SET store_name = $1, manager_name = $2, gm_name = $3', [
+    clean(body.store_name, 80), clean(body.manager_name, 80), clean(body.gm_name, 80),
+  ]);
   return { settings: await getSettings() };
 }
 

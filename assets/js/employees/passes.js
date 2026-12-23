@@ -117,7 +117,7 @@ function settingsForm(settings, reload) {
   openDialog('Gate pass settings', (close) => form({
     submit: 'Save settings',
     onsubmit: async (values) => {
-      await api('passes', 'POST', { action: 'settings', ...values });
+      await saveOrRefresh(() => api('passes', 'POST', { action: 'settings', ...values, seen: settings.next }), reload);
       close();
       toast('Settings saved');
       await reload();

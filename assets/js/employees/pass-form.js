@@ -61,12 +61,16 @@ function kitPicker(kits, startWith) {
     if (exact || found.length === 1) add(exact || found[0]);
     else if (typed) message.textContent = found.length ? 'Several kits match. Choose one.' : 'No kit matches ' + typed + '.';
   }
-  startWith.forEach(({ kit_number: number, cond_out: condition }) => {
+  // Copying an earlier pass: name every kit that could not come along.
+  const skipped = startWith.filter(({ kit_number: number, cond_out: condition }) => {
     const kit = kits.find((option) => option.kit_number === number);
-    if (kit) add(kit, condition);
+    if (kit && isFree(kit)) add(kit, condition);
+    return !kit || !isFree(kit);
   });
+  const warning = skipped.length > 0 && h('p', { class: 'error', role: 'alert' },
+    'Not added, because they are out, not usable or no longer listed: ' + skipped.map((item) => item.kit_number).join(', ') + '.');
   return {
-    element: h('fieldset', {}, h('legend', {}, 'Kits'), h('label', { for: 'pick' }, 'Add a kit'), search, hits, message, lines),
+    element: h('fieldset', {}, h('legend', {}, 'Kits'), warning, h('label', { for: 'pick' }, 'Add a kit'), search, hits, message, lines),
     read: () => [...chosen].map(([id, state]) => ({ id, condition: state.value })),
   };
 }

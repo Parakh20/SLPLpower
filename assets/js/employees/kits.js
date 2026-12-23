@@ -4,10 +4,10 @@ import { api, field, form, formatDate, h, openDialog, saveOrRefresh, select, sen
 
 const DUE_SOON_DAYS = 30;
 const STATUSES = ['available', 'in use', 'under repair', 'retired'];
-const CONDITIONS = ['good', 'needs attention', 'damaged'];
+const CONDITIONS = ['good', 'faulty', 'damaged'];
 const ITEM_STATES = ['ok', 'missing', 'damaged'];
 const BLANK = {
-  kit_number: '', name: '', make_model: '', serial_number: '', location: '', holder: '',
+  kit_number: '', name: '', make_model: '', serial_number: '', location: '', assigned_to: '', holder: '',
   status: 'available', condition: 'good', cal_last: '', cal_due: '', cal_certificate: '', notes: '', items: [],
 };
 
@@ -38,8 +38,8 @@ function sticker(kit) {
 }
 
 const searchText = (kit) =>
-  [kit.kit_number, kit.name, kit.make_model, kit.serial_number, kit.location, kit.holder,
-    kit.cal_certificate, ...kit.items.map((item) => item.name)].join(' ').toLowerCase();
+  [kit.kit_number, kit.name, kit.make_model, kit.serial_number, kit.location, kit.holder, kit.assigned_to,
+    kit.pass_number, kit.pass_site, kit.cal_certificate, ...kit.items.map((item) => item.name)].join(' ').toLowerCase();
 
 function itemRow(item) {
   const row = h('div', { class: 'item-row' },
@@ -56,6 +56,7 @@ const readItems = (list) => [...list.children].map((row) =>
 
 function kitForm(kit, onSaved) {
   const isNew = !kit.id;
+  const isOut = Boolean(kit.pass_id);
   openDialog(isNew ? 'Add a kit' : 'Edit ' + kit.kit_number, (close) => {
     const items = h('div', { class: 'items' }, kit.items.map(itemRow));
     const addItem = () => {
@@ -63,7 +64,7 @@ function kitForm(kit, onSaved) {
       items.lastElementChild.querySelector('input').focus();
     };
     async function save(values) {
-      const body = { ...values, items: readItems(items), id: kit.id, version: kit.version };
+      const body = { status: kit.status, holder: kit.holder, ...values, items: readItems(items), id: kit.id, version: kit.version };
       await saveOrRefresh(() => api('kits', isNew ? 'POST' : 'PATCH', body), onSaved);
       close();
       toast(isNew ? 'Kit added' : 'Kit saved');
@@ -75,10 +76,11 @@ function kitForm(kit, onSaved) {
         field('Name', 'name', { value: kit.name, required: true, maxlength: 120 }),
         field('Make and model', 'make_model', { value: kit.make_model, maxlength: 120 }),
         field('Serial number', 'serial_number', { value: kit.serial_number, maxlength: 80 }),
-        select('Status', 'status', STATUSES, kit.status),
+        !isOut && select('Status', 'status', STATUSES, kit.status),
         select('Condition', 'condition', CONDITIONS, kit.condition),
         field('Location', 'location', { value: kit.location, maxlength: 120 }, 'Store shelf or site name'),
-        field('With', 'holder', { value: kit.holder, maxlength: 120 }, 'Who has it now')),
+        field('Assigned to', 'assigned_to', { value: kit.assigned_to, maxlength: 120 }, 'The person or kit it normally stays with'),
+        !isOut && field('With', 'holder', { value: kit.holder, maxlength: 120 }, 'Only if it left without a gate pass')),
       h('fieldset', {}, h('legend', {}, 'Calibration'),
         h('div', { class: 'grid' },
           field('Last calibrated', 'cal_last', { type: 'date', value: kit.cal_last }),
@@ -91,8 +93,10 @@ function kitForm(kit, onSaved) {
   });
 }
 
-const describeChange = ({ label, from, to }) =>
-  label + ': ' + (from || 'blank') + ' changed to ' + (to || 'blank');
+function describeChange({ label, from, to }) {
+  if (!from) return label + ': ' + to;
+  return to ? label + ': ' + from + ' changed to ' + to : label + ': ' + from + ' removed';
+}
 
 async function loadHistory(kit, list) {
   try {
@@ -123,7 +127,8 @@ function deleteKit(kit, close, onSaved) {
 function showKit(kit, user, onSaved) {
   const facts = [
     ['Make and model', kit.make_model], ['Serial number', kit.serial_number], ['Status', sentence(kit.status)],
-    ['Condition', sentence(kit.condition)], ['Location', kit.location], ['With', kit.holder],
+    ['Condition', sentence(kit.condition)], ['Location', kit.location], ['Assigned to', kit.assigned_to],
+    ['With', kit.holder], ['Gate pass', kit.pass_number], ['Site', kit.pass_site],
     ['Last calibrated', formatDate(kit.cal_last)], ['Certificate number', kit.cal_certificate], ['Notes', kit.notes],
   ];
   openDialog(kit.kit_number + ' · ' + kit.name, (close) => {
@@ -141,7 +146,7 @@ function showKit(kit, user, onSaved) {
       h('h3', {}, 'History'), history,
       user.role !== 'employee' && h('div', { class: 'actions' },
         h('button', { type: 'button', class: 'primary', onclick: edit }, 'Edit kit'),
-        user.role === 'admin' && h('button', { type: 'button', class: 'danger', onclick: () => deleteKit(kit, close, onSaved) }, 'Delete')));
+        user.role === 'admin' && !kit.pass_id && h('button', { type: 'button', class: 'danger', onclick: () => deleteKit(kit, close, onSaved) }, 'Delete')));
   });
 }
 
@@ -152,7 +157,7 @@ function kitRow(kit, open) {
     h('td', { class: 'what' }, h('strong', {}, kit.name),
       h('span', {}, [kit.make_model, kit.serial_number && 'S/N ' + kit.serial_number].filter(Boolean).join(' · '))),
     h('td', { class: 'where' }, h('strong', {}, sentence(kit.status)),
-      h('span', {}, [kit.holder, kit.location].filter(Boolean).join(' · '))),
+      h('span', {}, [kit.holder, kit.pass_site || kit.location, kit.assigned_to && 'Assigned to ' + kit.assigned_to].filter(Boolean).join(' · '))),
     h('td', { class: 'state' + (hasFault(kit) ? ' fault' : '') }, sentence(kit.condition),
       faults > 0 && h('span', {}, faults + (faults === 1 ? ' item' : ' items') + ' missing or damaged')),
     h('td', { class: 'cal' }, sticker(kit)));

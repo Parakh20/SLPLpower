@@ -3,8 +3,8 @@
 import { api, field, form, h, openDialog, saveOrRefresh, select, toast } from './ui.js';
 
 const ROLES = [
-  { value: 'employee', label: 'Employee: view kits' },
-  { value: 'store', label: 'Store: add and edit kits' },
+  { value: 'employee', label: 'Employee: look things up' },
+  { value: 'store', label: 'Store: issue passes and edit kits' },
   { value: 'admin', label: 'Admin: everything, including logins' },
 ];
 const roleName = (role) => ROLES.find(({ value }) => value === role).label.split(':')[0];

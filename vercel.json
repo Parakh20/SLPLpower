@@ -1,6 +1,18 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "regions": ["sin1"],
+  "functions": {
+    "api/weekly-reminder.js": {
+      "experimentalTriggers": [{ "type": "schedule/v1beta" }]
+    }
+  },
+  "schedules": {
+    "weekly-reminder": {
+      "schedule": "0 9 * * 1",
+      "timezone": "Asia/Kolkata",
+      "function": "api/weekly-reminder"
+    }
+  },
   "headers": [
     {
       "source": "/employees/:path*",

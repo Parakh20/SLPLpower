@@ -116,12 +116,24 @@ admin login. Then remove `SETUP_CODE`. Tables are created on first use.
 | Employee | Look up and print gate passes, view kits and history      |
 | Store    | Also issue, receive and extend passes, add and edit kits  |
 | Admin    | Also cancel passes, change settings, delete kits, and     |
-|          | manage logins                                             |
+|          | manage logins, download backups, set the reminder email   |
 
 Issuing a gate pass marks its kits as out and records who has them. Receiving
 or cancelling puts them back in stock. Passes print on A4 or 80 mm receipt
 paper from `employees/print.html`. Numbers restart at 1 each April; an admin
 can change the next number under Gate passes > Settings.
+
+**Backup.** An admin downloads everything except passwords as one JSON file from
+"Backup and reminders". To restore it into an empty database, all or nothing:
+
+    DATABASE_URL=... npm run restore -- slpl-backup-2026-12-23.json
+
+Then set `SETUP_CODE` again and re-create the logins.
+
+**Weekly reminder.** `api/weekly-reminder.js` runs every Monday from about 9 am
+India time (`schedules` in `vercel.json`). It emails calibration that is overdue
+or due within 30 days, and late gate passes, to the address an admin saved. It
+uses `RESEND_API_KEY`, like the website forms.
 
 This repository is public. Never commit employee names, serial numbers or the
 setup code.

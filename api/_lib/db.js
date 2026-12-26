@@ -120,6 +120,35 @@ CREATE TABLE IF NOT EXISTS pass_settings (
 INSERT INTO pass_settings (id) VALUES (1) ON CONFLICT DO NOTHING;
 ALTER TABLE pass_settings ADD COLUMN IF NOT EXISTS reminder_email text NOT NULL DEFAULT '';
 ALTER TABLE pass_settings ADD COLUMN IF NOT EXISTS reminded_on date;
+ALTER TABLE pass_settings ADD COLUMN IF NOT EXISTS approval_required boolean NOT NULL DEFAULT true;
+ALTER TABLE pass_settings ADD COLUMN IF NOT EXISTS photos_required boolean NOT NULL DEFAULT true;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS can_approve boolean NOT NULL DEFAULT false;
+-- Passes made before approvals existed count as approved.
+ALTER TABLE passes ADD COLUMN IF NOT EXISTS kind text NOT NULL DEFAULT 'issue';
+ALTER TABLE passes ADD COLUMN IF NOT EXISTS approval text NOT NULL DEFAULT 'approved';
+ALTER TABLE passes ADD COLUMN IF NOT EXISTS approved_by text;
+ALTER TABLE passes ADD COLUMN IF NOT EXISTS approved_at timestamptz;
+ALTER TABLE pass_items ADD COLUMN IF NOT EXISTS from_site text NOT NULL DEFAULT '';
+ALTER TABLE pass_items ADD COLUMN IF NOT EXISTS moved_to integer;
+ALTER TABLE pass_items ADD COLUMN IF NOT EXISTS arrived_on date;
+ALTER TABLE pass_items ADD COLUMN IF NOT EXISTS cond_arrived text;
+ALTER TABLE pass_items ADD COLUMN IF NOT EXISTS arrived_by text;
+ALTER TABLE pass_items ADD COLUMN IF NOT EXISTS arrive_note text;
+-- transfer_id: the transfer waiting for approval that will move this kit.
+ALTER TABLE kits ADD COLUMN IF NOT EXISTS transfer_id integer;
+CREATE TABLE IF NOT EXISTS photos (
+  id integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  path text NOT NULL UNIQUE,
+  type text NOT NULL,
+  owner_id integer NOT NULL,
+  uploaded_by text NOT NULL,
+  at timestamptz NOT NULL DEFAULT now(),
+  kit_id integer,
+  pass_id integer,
+  stage text
+);
+CREATE INDEX IF NOT EXISTS photos_kit_idx ON photos (kit_id);
+CREATE INDEX IF NOT EXISTS photos_pass_idx ON photos (pass_id);
 END $schema$`;
 
 let query = null;

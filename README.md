@@ -103,27 +103,48 @@ Vercel and Postgres (next section).
 
 `/employees` is a static page (`employees/`, `assets/js/employees/`,
 `assets/css/employees.css`) that calls `api/session.js`, `api/users.js`,
-`api/kits.js` and `api/passes.js`. Set these in the Vercel project settings:
+`api/kits.js`, `api/passes.js` and `api/photos.js`. Set these in the Vercel
+project settings:
 
     DATABASE_URL   added automatically when you connect a Neon database
     SETUP_CODE     a random secret, 12+ characters, used once
+    BLOB_READ_WRITE_TOKEN
+                   added automatically when you connect a private Blob store
 
 After deploying, open `/employees`, enter the setup code and create the first
 admin login. Then remove `SETUP_CODE`. Tables are created on first use.
 
 | Role     | Can do                                                    |
 | -------- | --------------------------------------------------------- |
-| Employee | Look up and print gate passes, view kits and history      |
-| Store    | Also issue, receive and extend passes, add and edit kits  |
+| Employee | Look up and print gate passes, view kits and history,     |
+|          | see the employee list, confirm a transfer arrived         |
+| Store    | Also issue, transfer, receive and extend passes, add and  |
+|          | edit kits, withdraw a pass that waits for approval        |
 | Admin    | Also cancel passes, change settings, delete kits, and     |
 |          | manage logins, download backups, set the reminder email   |
+
+**Approval.** A new gate pass or transfer waits for approval, holds its kits, and
+cannot be printed until it is approved. An admin ticks "Can approve gate passes"
+for any login, whatever its role; one approval is enough. Admins can always
+approve. An old paper pass entered by an approver is approved at once. An admin can switch approval off
+under Gate passes > Settings.
+
+**Site transfers.** "New site transfer" moves kits that are already out straight to
+another site on a pass of their own. They stay on their old pass until the
+transfer is approved. Anyone signed in can then confirm that they arrived.
+
+**Photos.** Kits, gate passes, transfers, arrivals and returns take photos. In the
+Vercel project open Storage, create a Blob store with **private** access and
+connect it. Until then photos are off and nothing asks for them. Once connected
+they are compulsory, except when editing a kit, unless an admin changes that in
+Settings. The browser shrinks each photo and drops its location data first.
 
 Issuing a gate pass marks its kits as out and records who has them. Receiving
 or cancelling puts them back in stock. Passes print on A4 or 80 mm receipt
 paper from `employees/print.html`. Numbers restart at 1 each April; an admin
 can change the next number under Gate passes > Settings.
 
-**Backup.** An admin downloads everything except passwords as one JSON file from
+**Backup.** An admin downloads everything except passwords and photo files as one JSON file from
 "Backup and reminders". To restore it into an empty database, all or nothing:
 
     DATABASE_URL=... npm run restore -- slpl-backup-2026-12-23.json

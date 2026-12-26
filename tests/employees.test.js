@@ -150,7 +150,10 @@ test('roles limit who can edit, delete and manage employees', async (t) => {
   assert.equal((await call(kits, 'GET', { cookie: employee.cookie })).body.kits.length, 1);
   assert.equal((await call(kits, 'PATCH', { cookie: employee.cookie, body: body.kit })).status, 403);
   assert.equal((await call(kits, 'DELETE', { cookie: store.cookie, body: { id } })).status, 403);
-  assert.equal((await call(users, 'GET', { cookie: store.cookie })).status, 403);
+  const people = (await call(users, 'GET', { cookie: employee.cookie })).body.users;
+  assert.deepEqual(people.map((person) => person.name), ['keeper', 'The Boss', 'worker']);
+  assert.deepEqual(Object.keys(people[0]).sort(), ['can_approve', 'id', 'name', 'role']);
+  assert.equal((await call(users, 'POST', { cookie: store.cookie, body: {} })).status, 403);
   assert.equal((await call(kits, 'DELETE', { cookie: admin, body: { id } })).status, 200);
   assert.equal((await call(kits, 'DELETE', { cookie: admin, body: { id } })).status, 409);
 });

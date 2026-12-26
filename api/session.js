@@ -11,7 +11,10 @@ const { readLogin, readName } = require('./_lib/people');
 const MIN_SETUP_CODE = 12;
 const SETUP_KEY = '(setup)';
 
-const publicUser = ({ id, login, name, role, must_change }) => ({ id, login, name, role, must_change });
+const publicUser = (user) => ({
+  id: user.id, login: user.login, name: user.name, role: user.role, must_change: user.must_change,
+  can_approve: auth.canApprove(user),
+});
 
 async function needsSetup() {
   const [row] = await db.run('SELECT EXISTS (SELECT 1 FROM users) AS found');

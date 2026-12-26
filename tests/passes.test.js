@@ -41,7 +41,7 @@ async function setUp(t) {
   t.after(async () => { db.useDatabase(null); await pg.close(); });
   db.useDatabase(async (text, params) => (await pg.query(text, params)).rows);
   const [admin, store, employee] = [await signedIn('admin'), await signedIn('store'), await signedIn('employee')];
-  const settings = await call(passesApi, 'POST', admin, { action: 'settings', next: 161, seen: 1, store_name: 'S', manager_name: 'M', gm_name: 'G' });
+  const settings = await call(passesApi, 'POST', admin, { action: 'settings', next: 161, seen: 1, store_name: 'S', manager_name: 'M', gm_name: 'G', approval_required: 'no' });
   assert.equal(settings.status, 200);
   const kits = [];
   for (const number of ['1001', '1002', '1003']) {

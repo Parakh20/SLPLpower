@@ -79,11 +79,14 @@ async function endAllSessions(userId) {
   await db.run('DELETE FROM sessions WHERE user_id = $1', [userId]);
 }
 
+// Admins can always approve, so a pass is never stuck without an approver.
+const canApprove = (user) => user.role === 'admin' || user.can_approve === true;
+
 async function currentUser(req) {
   const token = readToken(req);
   if (!token) return null;
   const [user] = await db.run(
-    `SELECT u.id, u.login, u.name, u.role, u.must_change
+    `SELECT u.id, u.login, u.name, u.role, u.must_change, u.can_approve
        FROM sessions s JOIN users u ON u.id = s.user_id
       WHERE s.token_hash = $1 AND s.expires_at > now() AND u.active`,
     [sha256(token).toString('hex')]
@@ -126,6 +129,7 @@ module.exports = {
   endSession,
   endAllSessions,
   currentUser,
+  canApprove,
   clientIp,
   isThrottled,
   clearAttempts,

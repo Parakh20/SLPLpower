@@ -17,7 +17,7 @@ async function findDue() {
   const passes = await db.run(
     `SELECT p.number, p.issued_to, p.contact, p.site_name, ${TODAY} - p.expected_return AS days, count(*)::int AS kits
        FROM passes p JOIN pass_items i ON i.pass_id = p.id AND i.returned_on IS NULL
-      WHERE p.cancelled_at IS NULL AND p.expected_return < ${TODAY}
+      WHERE p.cancelled_at IS NULL AND p.approval = 'approved' AND p.expected_return < ${TODAY}
       GROUP BY p.id ORDER BY p.expected_return`
   );
   return { kits, passes };

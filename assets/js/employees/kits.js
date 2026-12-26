@@ -1,6 +1,7 @@
 // Kits register: list, search, details with history, and the edit form.
 
 import { downloadCsv } from './csv.js';
+import { photoLink, photoPicker } from './photos.js';
 import { api, field, form, formatDate, h, openDialog, saveOrRefresh, select, sentence, toast } from './ui.js';
 
 const DUE_SOON_DAYS = 30;
@@ -14,7 +15,7 @@ const BLANK = {
 
 const CSV_COLUMNS = [
   ['ID', 'kit_number'], ['Name', 'name'], ['Make and model', 'make_model'], ['Serial number', 'serial_number'],
-  ['Status', 'status'], ['Condition', 'condition'], ['Location', 'location'], ['Assigned to', 'assigned_to'],
+  ['Status', (kit) => statusText(kit)], ['Condition', 'condition'], ['Location', 'location'], ['Assigned to', 'assigned_to'],
   ['With', 'holder'], ['Gate pass', 'pass_number'], ['Site', 'pass_site'], ['Last calibrated', 'cal_last'],
   ['Calibration due', 'cal_due'], ['Certificate number', 'cal_certificate'],
   ['Contents', (kit) => kit.items.map((item) => item.qty + ' x ' + item.name + (item.state === 'ok' ? '' : ' (' + item.state + ')')).join('; ')],
@@ -22,6 +23,7 @@ const CSV_COLUMNS = [
 ];
 
 const isActive = (kit) => kit.status !== 'retired';
+const statusText = (kit) => (kit.pass_waiting ? 'Held, waiting for approval' : sentence(kit.status));
 const hasFault = (kit) => kit.condition !== 'good' || kit.items.some((item) => item.state !== 'ok');
 const calState = ({ cal_days: days }) => {
   if (days === null) return 'none';
@@ -32,7 +34,8 @@ const calState = ({ cal_days: days }) => {
 const FILTERS = [
   { label: 'All kits', test: isActive },
   { label: 'Available', test: (kit) => kit.status === 'available' },
-  { label: 'In use', test: (kit) => kit.status === 'in use' },
+  { label: 'In use', test: (kit) => kit.status === 'in use' && !kit.pass_waiting },
+  { label: 'Waiting for approval', test: (kit) => kit.pass_waiting || Boolean(kit.transfer_number) },
   { label: 'Calibration overdue', test: (kit) => isActive(kit) && calState(kit) === 'overdue' },
   { label: 'Due in ' + DUE_SOON_DAYS + ' days', test: (kit) => isActive(kit) && calState(kit) === 'soon' },
   { label: 'Missing or damaged', test: (kit) => isActive(kit) && hasFault(kit) },
@@ -64,7 +67,7 @@ function itemRow(item) {
 const readItems = (list) => [...list.children].map((row) =>
   Object.fromEntries([...row.querySelectorAll('[data-key]')].map((input) => [input.dataset.key, input.value])));
 
-function kitForm(kit, onSaved) {
+function kitForm(kit, photoRules, onSaved) {
   const isNew = !kit.id;
   const isOut = Boolean(kit.pass_id);
   openDialog(isNew ? 'Add a kit' : 'Edit ' + kit.kit_number, (close) => {
@@ -73,8 +76,10 @@ function kitForm(kit, onSaved) {
       items.append(itemRow({ name: '', qty: 1, state: 'ok' }));
       items.lastElementChild.querySelector('input').focus();
     };
+    const photos = photoPicker(isNew ? 'Photos' : 'Add photos', { ...photoRules, required: isNew && photoRules.required });
     async function save(values) {
-      const body = { status: kit.status, holder: kit.holder, ...values, items: readItems(items), id: kit.id, version: kit.version };
+      const new_photos = await photos.upload();
+      const body = { new_photos, status: kit.status, holder: kit.holder, ...values, items: readItems(items), id: kit.id, version: kit.version };
       await saveOrRefresh(() => api('kits', isNew ? 'POST' : 'PATCH', body), onSaved);
       close();
       toast(isNew ? 'Kit added' : 'Kit saved');
@@ -99,7 +104,8 @@ function kitForm(kit, onSaved) {
       h('fieldset', {}, h('legend', {}, 'What is in the kit'), items,
         h('button', { type: 'button', onclick: addItem }, 'Add item')),
       h('div', { class: 'field' }, h('label', { for: 'f-notes' }, 'Notes'),
-        h('textarea', { name: 'notes', id: 'f-notes', rows: 3, maxlength: 2000, value: kit.notes })));
+        h('textarea', { name: 'notes', id: 'f-notes', rows: 3, maxlength: 2000, value: kit.notes })),
+      photos.element);
   });
 }
 
@@ -134,20 +140,44 @@ function deleteKit(kit, close, onSaved) {
     }, h('p', {}, 'This removes ' + kit.name + ' from the register for good. If the kit is only out of service, set its status to Retired instead.')));
 }
 
-function showKit(kit, user, onSaved) {
+// Removing asks twice, because the file is gone for good.
+function kitPhoto(kit, id, canEdit, onSaved) {
+  const line = h('li', {}, photoLink(id, 'Photo of ' + kit.kit_number));
+  const remove = h('button', {
+    type: 'button', class: 'plain',
+    onclick: async () => {
+      if (remove.textContent === 'Remove') { remove.textContent = 'Remove for good?'; return; }
+      remove.disabled = true;
+      try {
+        await api('photos', 'DELETE', { id });
+        line.remove();
+        await onSaved();
+      } catch (err) {
+        remove.disabled = false;
+        toast(err.message);
+      }
+    },
+  }, 'Remove');
+  if (canEdit) line.append(remove);
+  return line;
+}
+
+function showKit(kit, user, photoRules, onSaved) {
   const facts = [
-    ['Make and model', kit.make_model], ['Serial number', kit.serial_number], ['Status', sentence(kit.status)],
+    ['Make and model', kit.make_model], ['Serial number', kit.serial_number], ['Status', statusText(kit)],
     ['Condition', sentence(kit.condition)], ['Location', kit.location], ['Assigned to', kit.assigned_to],
-    ['With', kit.holder], ['Gate pass', kit.pass_number], ['Site', kit.pass_site],
+    ['With', kit.holder], ['Gate pass', kit.pass_number], ['Site', kit.pass_site], kit.transfer_number && ['Transfer waiting for approval', kit.transfer_number],
     ['Last calibrated', formatDate(kit.cal_last)], ['Certificate number', kit.cal_certificate], ['Notes', kit.notes],
-  ];
+  ].filter(Boolean);
   openDialog(kit.kit_number + ' · ' + kit.name, (close) => {
     const history = h('ol', { class: 'history' }, h('li', {}, 'Loading…'));
     loadHistory(kit, history);
-    const edit = () => { close(); kitForm(kit, onSaved); };
+    const edit = () => { close(); kitForm(kit, photoRules, onSaved); };
     return h('div', {},
       sticker(kit),
       h('dl', { class: 'facts' }, facts.map(([label, value]) => h('div', {}, h('dt', {}, label), h('dd', {}, value || 'Not recorded')))),
+      photoRules.available && kit.photos.length > 0 && [h('h3', {}, 'Photos'),
+        h('ul', { class: 'photos' }, kit.photos.map((id) => kitPhoto(kit, id, user.role !== 'employee', onSaved)))],
       h('h3', {}, 'What is in the kit'),
       kit.items.length
         ? h('ul', { class: 'contents' }, kit.items.map((item) =>
@@ -166,7 +196,7 @@ function kitRow(kit, open) {
     h('td', { class: 'id' }, h('button', { type: 'button', class: 'link', onclick: open }, kit.kit_number)),
     h('td', { class: 'what' }, h('strong', {}, kit.name),
       h('span', {}, [kit.make_model, kit.serial_number && 'S/N ' + kit.serial_number].filter(Boolean).join(' · '))),
-    h('td', { class: 'where' }, h('strong', {}, sentence(kit.status)),
+    h('td', { class: 'where' }, h('strong', {}, statusText(kit)),
       h('span', {}, [kit.holder, kit.pass_site || kit.location, kit.assigned_to && 'Assigned to ' + kit.assigned_to].filter(Boolean).join(' · '))),
     h('td', { class: 'state' + (hasFault(kit) ? ' fault' : '') }, sentence(kit.condition),
       faults > 0 && h('span', {}, faults + (faults === 1 ? ' item' : ' items') + ' missing or damaged')),
@@ -175,6 +205,7 @@ function kitRow(kit, open) {
 
 export async function showKits(main, user) {
   let kits = [];
+  let photoRules = { available: false, required: false };
   let filter = FILTERS[0];
   let shown = [];
   const canEdit = user.role !== 'employee';
@@ -183,7 +214,7 @@ export async function showKits(main, user) {
   const results = h('div', {});
 
   const load = async () => {
-    ({ kits } = await api('kits'));
+    ({ kits, photos: photoRules } = await api('kits'));
     draw();
   };
 
@@ -200,7 +231,7 @@ export async function showKits(main, user) {
     }
     results.replaceChildren(h('table', { class: 'register' },
       h('thead', {}, h('tr', {}, ['Kit', 'Instrument', 'Where', 'Condition', 'Calibration'].map((title) => h('th', { scope: 'col' }, title)))),
-      h('tbody', {}, shown.map((kit) => kitRow(kit, () => showKit(kit, user, load))))));
+      h('tbody', {}, shown.map((kit) => kitRow(kit, () => showKit(kit, user, photoRules, load))))));
   }
 
   const download = () => downloadCsv('slpl-kits', CSV_COLUMNS, shown);
@@ -209,7 +240,7 @@ export async function showKits(main, user) {
   await load();
   main.replaceChildren(
     h('div', { class: 'page-head' }, h('h1', {}, 'Kits'),
-      canEdit && h('button', { type: 'button', class: 'primary', onclick: () => kitForm(BLANK, load) }, 'Add kit')),
+      canEdit && h('button', { type: 'button', class: 'primary', onclick: () => kitForm(BLANK, photoRules, load) }, 'Add kit')),
     search, filters, results,
     h('div', { class: 'actions' },
       h('button', { type: 'button', onclick: download }, 'Download this list for Excel'),

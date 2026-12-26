@@ -17,16 +17,22 @@ const logo = () => h('img', { class: 'logo', src: '/assets/img/logo_full.png', a
 const taker = (pass) => [pass.issued_to, pass.designation].filter(Boolean).join(' - ');
 // "Tan delta" is what it does; make and model is what the printed form asks for.
 const model = (item) => item.make_model || item.name;
+const isTransfer = (pass) => pass.kind === 'transfer';
+const movedFrom = (pass) => [...new Set(pass.items.map((item) => item.from_site))].join('; ');
+const approval = (pass) => pass.approved_by + ', ' + day(new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date(pass.approved_at)))
+  + ' ' + timeOf(pass.approved_at);
 const row = (tag, cells) => h('tr', {}, cells.map((cell) => h(tag, {}, cell)));
 
 function receipt(pass) {
   const facts = [
     ['Gatepass No.', pass.number], ['Issued', day(pass.issued_on) + ' ' + timeOf(pass.issued_at)], ['Issued by', pass.issued_by],
-    ['Issued to', taker(pass)], ['Contact No.', pass.contact], ['Site', pass.site_name], ['Location', pass.site_location],
+    ['Issued to', taker(pass)], ['Contact No.', pass.contact],
+    isTransfer(pass) && ['From', movedFrom(pass)], ['Site', pass.site_name], ['Location', pass.site_location],
     ['Expected return', day(pass.expected_return)], ['Purpose', pass.purpose],
-  ];
+    pass.approved_by && ['Approved by', approval(pass)],
+  ].filter(Boolean);
   return [
-    logo(), h('h1', {}, 'OUTWARD GATEPASS RECEIPT'),
+    logo(), h('h1', {}, isTransfer(pass) ? 'SITE TRANSFER RECEIPT' : 'OUTWARD GATEPASS RECEIPT'),
     h('dl', {}, facts.map(([name, value]) => h('div', {}, h('dt', {}, name + ':'), h('dd', {}, value || '-')))),
     h('table', {}, h('thead', {}, row('th', ['No.', 'ID', 'Make & Model / Serial No.'])),
       h('tbody', {}, pass.items.map((item) => h('tr', {}, h('td', {}, String(item.sn)), h('td', {}, item.kit_number),
@@ -41,16 +47,18 @@ function a4(pass) {
   const line = (name, value) => h('tr', {}, h('th', {}, name), h('td', { colspan: 2 }, value || '-'));
   const sign = (role, name) => h('tr', {}, h('th', {}, role), h('td', {}, name || ''), h('td', {}));
   return [
-    h('h1', {}, 'OUTWARD GATE PASS – TESTING EQUIPMENT'),
+    h('h1', {}, (isTransfer(pass) ? 'SITE TRANSFER' : 'OUTWARD') + ' GATE PASS – TESTING EQUIPMENT'),
     h('table', { class: 'meta' },
       h('colgroup', {}, h('col', { class: 'c1' }), h('col', { class: 'c2' }), h('col', { class: 'c3' })),
       h('tbody', {},
         h('tr', {}, h('th', {}, 'GATEPASS NO:'), h('td', { class: 'gp' }, pass.number), h('td', { rowspan: 3, class: 'lg' }, logo())),
         h('tr', {}, h('th', {}, 'DATE OF ISSUE:'), h('td', {}, day(pass.issued_on))),
         h('tr', {}, h('th', {}, 'TIME OF ISSUE:'), h('td', {}, timeOf(pass.issued_at))),
-        line('Issued By (Store In-Charge Name):', pass.issued_by), line('Issued To (Name – Designation):', taker(pass)),
-        line('Contact No.:', pass.contact), line('Project Site Name:', pass.site_name), line('Project Site Location:', pass.site_location),
-        line('Expected Return Date (DD-MM-YYYY):', day(pass.expected_return)), line('Purpose of Movement:', pass.purpose))),
+        line(isTransfer(pass) ? 'Sent By:' : 'Issued By (Store In-Charge Name):', pass.issued_by), line('Issued To (Name – Designation):', taker(pass)),
+        line('Contact No.:', pass.contact),
+        isTransfer(pass) && line('Moved From:', movedFrom(pass)), line('Project Site Name:', pass.site_name), line('Project Site Location:', pass.site_location),
+        line('Expected Return Date (DD-MM-YYYY):', day(pass.expected_return)), line('Purpose of Movement:', pass.purpose),
+        pass.approved_by && line('Approved By:', approval(pass)))),
     h('h2', {}, 'Equipment Details:'),
     h('table', { class: 'eq' }, h('thead', {}, row('th', ['S. No.', 'Equipment ID', 'Make & Model', 'Serial No.', 'Condition'])),
       h('tbody', {}, pass.items.map((item) =>
@@ -75,6 +83,10 @@ async function start() {
   const hint = document.getElementById('hint');
   try {
     const { pass } = await api('passes?id=' + encodeURIComponent(query.get('id')));
+    if (pass.approval !== 'approved') {
+      hint.textContent = pass.number + (pass.cancelled_at ? ' was not approved.' : ' is waiting for approval. It can be printed once it is approved.');
+      return;
+    }
     document.title = pass.number.replaceAll('/', '-');
     document.body.className = isReceipt ? 'receipt' : 'a4';
     paper.replaceChildren(...(isReceipt ? receipt(pass) : a4(pass)), pass.cancelled_at ? h('div', { class: 'void' }, 'CANCELLED') : '');

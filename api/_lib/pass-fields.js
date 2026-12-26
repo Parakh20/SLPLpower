@@ -4,6 +4,7 @@ const { clean } = require('./mail');
 const { HttpError } = require('./route');
 const { CONDITIONS, choice, readDate } = require('./kit-fields');
 
+const KINDS = ['issue', 'transfer'];
 const PURPOSES = ['TESTING', 'CALIBRATION', 'OTHER'];
 const CONTACT = /^\+?[0-9][0-9 -]{8,16}$/;
 const MAX_KITS = 100;
@@ -65,6 +66,8 @@ function readOldPass(body) {
 
 function readPass(body) {
   const isOld = body.old === true;
+  const kind = choice(body.kind ?? 'issue', KINDS, 'Choose a gate pass or a transfer.');
+  if (isOld && kind === 'transfer') throw new HttpError(400, 'An old paper pass cannot be a transfer.');
   const issue = isOld ? readOldPass(body) : { num: null, issuedAt: new Date().toISOString(), issuedOn: today() };
   const expected = readDate(body.expected_return, 'Expected return');
   if (!expected && !isOld) throw new HttpError(400, 'Enter the expected return date.');
@@ -74,6 +77,7 @@ function readPass(body) {
   return {
     ...issue,
     isOld,
+    kind,
     fy: financialYear(issue.issuedOn),
     issuedBy: required(body.issued_by, 80, 'Enter who is issuing.'),
     issuedTo: required(body.issued_to, 80, 'Enter who is taking the kits.'),
@@ -88,14 +92,16 @@ function readPass(body) {
   };
 }
 
-function readReturn(body, pass) {
+// Kits coming back to the store, or arriving at a site. isOpen(item) tells
+// which lines can still be ticked.
+function readReturn(body, pass, isOpen) {
   const date = readDate(body.returned_on, 'Received on');
   if (!date || date > today() || date < pass.issued_on) {
-    throw new HttpError(400, 'The return date must be between the issue date and today.');
+    throw new HttpError(400, 'The date must be between the issue date and today.');
   }
-  const open = new Set(pass.items.filter((item) => !item.returned_on).map((item) => item.id));
+  const open = new Set(pass.items.filter(isOpen).map((item) => item.id));
   const items = Array.isArray(body.items) ? body.items : [];
-  if (!items.length) throw new HttpError(400, 'Tick at least one kit that has come back.');
+  if (!items.length) throw new HttpError(400, 'Tick at least one kit.');
   if (new Set(items.map((item) => item?.id)).size !== items.length || !items.every((item) => open.has(item?.id))) {
     throw new HttpError(409, 'One of those kits has already been received. Reopen the gate pass.');
   }

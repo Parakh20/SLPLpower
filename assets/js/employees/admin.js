@@ -29,7 +29,7 @@ function backupPanel(tables) {
     status.textContent = 'Downloaded ' + data.kits.length + ' kits and ' + data.passes.length + ' gate passes.';
   };
   return h('section', { class: 'panel' }, h('h2', {}, 'Backup'),
-    h('p', {}, 'One file with every kit, gate pass and its history. It leaves out passwords. Download it every week and keep it somewhere private, because it has names and phone numbers.'),
+    h('p', {}, 'One file with every kit, gate pass and its history. It leaves out passwords and the photo files, which stay in the photo storage. Download it every week and keep it somewhere private, because it has names and phone numbers.'),
     form({ submit: 'Download backup', onsubmit: download }), status);
 }
 

@@ -1,5 +1,6 @@
-// Issue a gate pass, or enter an old paper one.
+// Issue a gate pass, transfer kits between sites, or enter an old paper pass.
 
+import { photoPicker } from './photos.js';
 import { api, field, form, h, openDialog, select, toast } from './ui.js';
 
 const MAX_HITS = 8;
@@ -14,12 +15,25 @@ export const todayInIndia = () => new Intl.DateTimeFormat('en-CA', { timeZone: '
 export const conditionSelect = (label, value, attributes = {}) => h('select', { 'aria-label': label, ...attributes },
   CONDITIONS.map((name) => h('option', { value: name, selected: name === value }, name[0].toUpperCase() + name.slice(1))));
 
-const isFree = (kit) => !kit.pass_id && !['under repair', 'retired'].includes(kit.status);
-const whyNot = (kit) => (kit.pass_id ? 'Out with ' + kit.holder : 'Marked ' + kit.status);
+const isHeld = (kit) => kit.pass_waiting || Boolean(kit.transfer_number);
+const HELD = 'Held for a pass that is waiting for approval';
+const details = (kit) => [kit.make_model, kit.serial_number].filter(Boolean).join(' · ');
+
+// Which kits can be picked, why the others cannot, and what to show for each.
+const FROM_STORE = {
+  isFree: (kit) => !kit.pass_id && !['under repair', 'retired'].includes(kit.status),
+  whyNot: (kit) => (isHeld(kit) ? HELD : kit.pass_id ? 'Out with ' + kit.holder : 'Marked ' + kit.status),
+  details,
+};
+const FROM_SITE = {
+  isFree: (kit) => Boolean(kit.pass_id) && !isHeld(kit),
+  whyNot: (kit) => (isHeld(kit) ? HELD : 'Not out on a gate pass, so issue it from the store'),
+  details: (kit) => ['At ' + kit.pass_site + ' with ' + kit.holder, details(kit)].filter(Boolean).join(' · '),
+};
 const kitText = (kit) => [kit.kit_number, kit.name, kit.make_model, kit.serial_number].join(' ').toLowerCase();
 
 // Search box that also takes a barcode scanner, which types an ID and presses Enter.
-function kitPicker(kits, startWith) {
+function kitPicker(kits, startWith, { isFree, whyNot, details: detailsOf }) {
   const chosen = new Map();
   const message = h('p', { role: 'status', class: 'quiet' });
   const hits = h('ul', { class: 'hits' });
@@ -37,7 +51,7 @@ function kitPicker(kits, startWith) {
     const state = conditionSelect('Condition of ' + kit.kit_number, condition);
     const remove = () => { chosen.delete(kit.id); line.remove(); count(); };
     const line = h('li', {},
-      h('div', {}, h('strong', {}, kit.kit_number + ' · ' + kit.name), h('small', {}, [kit.make_model, kit.serial_number].filter(Boolean).join(' · '))),
+      h('div', {}, h('strong', {}, kit.kit_number + ' · ' + kit.name), h('small', {}, detailsOf(kit))),
       state, h('button', { type: 'button', class: 'plain', onclick: remove }, 'Remove'));
     chosen.set(kit.id, state);
     lines.append(line);
@@ -52,7 +66,7 @@ function kitPicker(kits, startWith) {
   function showHits() {
     hits.replaceChildren(...matches().slice(0, MAX_HITS).map((kit) => h('li', {},
       h('button', { type: 'button', onclick: () => { add(kit); search.focus(); } }, kit.kit_number + ' · ' + kit.name,
-        h('small', {}, isFree(kit) ? [kit.make_model, kit.serial_number].filter(Boolean).join(' · ') : whyNot(kit))))));
+        h('small', {}, isFree(kit) ? detailsOf(kit) : whyNot(kit))))));
   }
   function takeFirst() {
     const typed = search.value.trim().replace(/^[(*]+|[)*]+$/g, '').toLowerCase();
@@ -95,12 +109,21 @@ function purposeFields(purpose = 'TESTING') {
   return [choice, other];
 }
 
+const TITLES = { old: 'Enter an old paper pass', transfer: 'New site transfer', issue: 'New gate pass' };
+
+function submitLabel(isOld, isTransfer, settings, user) {
+  if (settings.approval_required && !(isOld && user.can_approve)) return 'Send for approval';
+  if (isOld) return 'Save old pass';
+  return isTransfer ? 'Issue transfer' : 'Issue gate pass';
+}
+
 // from: an earlier pass to copy, for a corrected one.
-export function passForm({ passes, settings, isOld = false, from, onSaved }) {
-  return api('kits').then(({ kits }) => openDialog(isOld ? 'Enter an old paper pass' : 'New gate pass', (close) => {
-    const picker = kitPicker(kits, from?.items || []);
-    const site = field('Project site name', 'site_name', { required: true, maxlength: 200, list: 'sites', value: from?.site_name });
-    const place = field('Project site location', 'site_location', { required: true, maxlength: 200, value: from?.site_location });
+export function passForm({ passes, settings, user, isOld = false, isTransfer = false, from, onSaved }) {
+  return api('kits').then(({ kits }) => openDialog(TITLES[isOld ? 'old' : isTransfer ? 'transfer' : 'issue'], (close) => {
+    const picker = kitPicker(kits, from?.items || [], isTransfer ? FROM_SITE : FROM_STORE);
+    const photos = photoPicker('Photos of the kits', isOld ? { available: false } : settings.photos, 'Show their condition as they leave.');
+    const site = field(isTransfer ? 'New site name' : 'Project site name', 'site_name', { required: true, maxlength: 200, list: 'sites', value: from?.site_name });
+    const place = field(isTransfer ? 'New site location' : 'Project site location', 'site_location', { required: true, maxlength: 200, value: from?.site_location });
     const person = field('Issued to', 'issued_to', { required: true, maxlength: 80, list: 'takers', value: from?.issued_to });
     const designation = field('Designation', 'designation', { maxlength: 80, value: from?.designation });
     const contact = field('Contact number', 'contact', { type: 'tel', required: !isOld, maxlength: 17, value: from?.contact });
@@ -117,21 +140,26 @@ export function passForm({ passes, settings, isOld = false, from, onSaved }) {
       if (known) input(place).value = known.site_location;
     });
     async function save(values) {
-      const body = { action: 'issue', ...values, old: isOld, num: Number(values.num), kits: picker.read() };
+      const body = {
+        action: 'issue', ...values, kind: isTransfer ? 'transfer' : 'issue', old: isOld, num: Number(values.num),
+        kits: picker.read(), photos: await photos.upload(),
+      };
       const { pass } = await api('passes', 'POST', body);
       close();
-      toast(pass.number + ' saved');
+      toast(pass.number + (pass.approval === 'waiting' ? ' sent for approval' : ' saved'));
       await onSaved(pass);
     }
-    return form({ submit: isOld ? 'Save old pass' : 'Issue gate pass', onsubmit: save },
+    return form({ submit: submitLabel(isOld, isTransfer, settings, user), onsubmit: save },
       datalist('takers', passes.map((pass) => pass.issued_to)), datalist('sites', passes.map((pass) => pass.site_name)),
       isOld ? dateFields(true) : h('p', { class: 'number' }, settings.next_number),
       h('div', { class: 'grid' }, person, designation, contact,
-        field('Issued by (store in-charge)', 'issued_by', { required: true, maxlength: 80, value: from?.issued_by || settings.store_name }),
+        field(isTransfer ? 'Sent by' : 'Issued by (store in-charge)', 'issued_by',
+          { required: true, maxlength: 80, value: from?.issued_by || (isTransfer ? '' : settings.store_name) }),
         site, place,
         field('Expected return', 'expected_return', { type: 'date', required: !isOld, min: isOld ? null : todayInIndia() }),
         purposeFields(from?.purpose)),
       picker.element,
+      photos.element,
       field('Other approval, if required', 'sign_other', { maxlength: 80, value: from?.sign_other }, 'Name printed on the third signature line'));
   })).catch((err) => toast(err.message));
 }

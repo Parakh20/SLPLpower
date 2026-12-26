@@ -6,11 +6,12 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const { PGlite } = require('@electric-sql/pglite');
 const db = require('../api/_lib/db');
+const { useStore } = require('../api/_lib/photo-store');
 const { headers: headerRules } = require('../vercel.json');
 
 const ROOT = path.join(__dirname, '..');
 const PORT = Number(process.env.PORT) || 3000;
-const ROUTES = ['session', 'users', 'kits', 'passes', 'admin'];
+const ROUTES = ['session', 'users', 'kits', 'passes', 'admin', 'photos'];
 const TYPES = {
   '.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript', '.png': 'image/png',
   '.ico': 'image/x-icon', '.webmanifest': 'application/manifest+json',
@@ -19,6 +20,13 @@ const TYPES = {
 process.env.SETUP_CODE ||= 'local-setup-code';
 const pg = new PGlite();
 db.useDatabase(async (text, params) => (await pg.query(text, params)).rows);
+
+const files = new Map();
+useStore({
+  put: async (name, content) => { files.set(name, content); return name; },
+  get: async (name) => files.get(name) || null,
+  remove: async (names) => names.forEach((name) => files.delete(name)),
+});
 
 const withHelpers = (res) => Object.assign(res, {
   status(code) { res.statusCode = code; return res; },

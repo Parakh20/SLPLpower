@@ -53,8 +53,9 @@ export function h(tag, attributes = {}, ...children) {
 }
 
 export function field(label, name, attributes = {}, hint) {
-  const control = h('input', { name, id: 'f-' + name, autocomplete: 'off', ...attributes });
-  return h('div', { class: 'field' }, h('label', { for: 'f-' + name }, label), control, hint && h('small', {}, hint));
+  const id = attributes.id ?? 'f-' + name;
+  const control = h('input', { name, autocomplete: 'off', ...attributes, id });
+  return h('div', { class: 'field' }, h('label', { for: id }, label), control, hint && h('small', {}, hint));
 }
 
 export function select(label, name, options, value) {

@@ -1,11 +1,13 @@
-// Employee logins. Admin only.
+// Employee logins. Everyone signed in can see who works here and who approves;
+// logins and every change are admin only.
 
 const db = require('./_lib/db');
 const auth = require('./_lib/auth');
 const { route, HttpError, requireId, isDuplicate } = require('./_lib/route');
 const { readLogin, readName } = require('./_lib/people');
 
-const FIELDS = 'id, login, name, role, active, must_change, version';
+const FIELDS = 'id, login, name, role, active, must_change, can_approve, version';
+const PUBLIC_FIELDS = "id, name, role, (can_approve OR role = 'admin') AS can_approve";
 const ADMIN = ['admin'];
 
 function readRole(value) {
@@ -19,13 +21,20 @@ async function readPasswordHash(password) {
   return auth.hashPassword(password);
 }
 
+async function list({ user }) {
+  if (user.role === 'admin') {
+    return { users: await db.run(`SELECT ${FIELDS} FROM users ORDER BY active DESC, lower(name)`) };
+  }
+  return { users: await db.run(`SELECT ${PUBLIC_FIELDS} FROM users WHERE active ORDER BY lower(name)`) };
+}
+
 async function create({ body }) {
   const values = [readLogin(body.login), readName(body.name), readRole(body.role)];
   const hash = await readPasswordHash(body.password);
   try {
     const [user] = await db.run(
-      `INSERT INTO users (login, name, role, password_hash) VALUES ($1, $2, $3, $4) RETURNING ${FIELDS}`,
-      [...values, hash]
+      `INSERT INTO users (login, name, role, password_hash, can_approve) VALUES ($1, $2, $3, $4, $5) RETURNING ${FIELDS}`,
+      [...values, hash, body.can_approve === true]
     );
     return { user };
   } catch (err) {
@@ -46,12 +55,12 @@ async function update({ user: admin, body }) {
   }
   const hash = body.password ? await readPasswordHash(body.password) : null;
   const [user] = await db.run(
-    `UPDATE users SET name = $2, role = $3, active = $4,
+    `UPDATE users SET name = $2, role = $3, active = $4, can_approve = $7,
             password_hash = coalesce($5::text, password_hash),
             must_change = must_change OR $5::text IS NOT NULL,
             version = version + 1
       WHERE id = $1 AND version = $6 RETURNING ${FIELDS}`,
-    [id, name, role, active, hash, requireId(body.version)]
+    [id, name, role, active, hash, requireId(body.version), body.can_approve === true]
   );
   if (!user) throw new HttpError(409, 'Someone else changed this employee. Close this and try again.');
   if (hash || !active) await auth.endAllSessions(id);
@@ -59,10 +68,7 @@ async function update({ user: admin, body }) {
 }
 
 module.exports = route({
-  GET: {
-    roles: ADMIN,
-    run: async () => ({ users: await db.run(`SELECT ${FIELDS} FROM users ORDER BY active DESC, lower(name)`) }),
-  },
+  GET: { roles: auth.ROLES, run: list },
   POST: { roles: ADMIN, run: create },
   PATCH: { roles: ADMIN, run: update },
 });

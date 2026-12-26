@@ -51,7 +51,9 @@ function route(methods) {
     try {
       const user = method.roles ? await authorise(req, method.roles) : null;
       const body = req.method === 'GET' ? null : await parseBody(req);
-      return res.status(200).json(await method.run({ req, res, user, body }));
+      const result = await method.run({ req, res, user, body });
+      // Endpoints that send a file answer for themselves and return nothing.
+      return result === undefined ? undefined : res.status(200).json(result);
     } catch (err) {
       if (err instanceof HttpError) {
         return res.status(err.status).json({ error: err.message, code: err.code });

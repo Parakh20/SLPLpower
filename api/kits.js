@@ -6,6 +6,7 @@ const db = require('./_lib/db');
 const auth = require('./_lib/auth');
 const { route, HttpError, requireId, isDuplicate } = require('./_lib/route');
 const { readKit, changesBetween } = require('./_lib/kit-fields');
+const { ATTACH_WHERE, photoRules, readPhotoIds } = require('./_lib/photos');
 
 const EDITORS = ['store', 'admin'];
 const MAX_KITS = 2000;
@@ -15,7 +16,10 @@ const COLUMNS = `id, pass_id, assigned_to, kit_number, name, make_model, serial_
   condition, cal_last::text AS cal_last, cal_due::text AS cal_due, cal_certificate, notes,
   items, version, cal_due - (now() AT TIME ZONE 'Asia/Kolkata')::date AS cal_days,
   (SELECT p.number FROM passes p WHERE p.id = pass_id) AS pass_number,
-  (SELECT p.site_name FROM passes p WHERE p.id = pass_id) AS pass_site`;
+  (SELECT p.site_name FROM passes p WHERE p.id = pass_id) AS pass_site,
+  coalesce((SELECT p.approval = 'waiting' FROM passes p WHERE p.id = pass_id), false) AS pass_waiting,
+  (SELECT p.number FROM passes p WHERE p.id = transfer_id) AS transfer_number,
+  (SELECT coalesce(jsonb_agg(f.id ORDER BY f.id), '[]') FROM photos f WHERE f.kit_id = kits.id) AS photos`;
 
 const CONFLICT = 'Someone else changed this kit. Reopen it to see the latest details.';
 
@@ -26,10 +30,19 @@ const toParams = (kit) => [
   JSON.stringify(kit.items), kit.assigned_to,
 ];
 
+async function getKit(id) {
+  const [kit] = await db.run(`SELECT ${COLUMNS} FROM kits WHERE id = $1`, [id]);
+  return kit;
+}
+
+const attachPhotos = (ids) =>
+  `UPDATE photos SET kit_id = saved.id, stage = 'kit' FROM saved WHERE ${ATTACH_WHERE(ids)}`;
+
+// Reads the kit back afterwards, so that it includes photos just attached.
 async function saveKit(text, params) {
   try {
-    const [kit] = await db.run(text, params);
-    return kit;
+    const [saved] = await db.run(text, params);
+    return saved && (await getKit(saved.id));
   } catch (err) {
     if (isDuplicate(err)) throw new HttpError(409, 'That kit number is already in the register.');
     throw err;
@@ -38,7 +51,11 @@ async function saveKit(text, params) {
 
 async function read({ req }) {
   if (req.query?.history === undefined) {
-    return { kits: await db.run(`SELECT ${COLUMNS} FROM kits ORDER BY lower(kit_number) LIMIT ${MAX_KITS}`) };
+    const [kits, photos] = await Promise.all([
+      db.run(`SELECT ${COLUMNS} FROM kits ORDER BY lower(kit_number) LIMIT ${MAX_KITS}`),
+      photoRules(),
+    ]);
+    return { kits, photos };
   }
   const events = await db.run(
     `SELECT id, user_name, action, changes, at FROM kit_events WHERE kit_id = $1
@@ -49,6 +66,8 @@ async function read({ req }) {
 }
 
 async function create({ user, body }) {
+  const wanted = readKit(body);
+  const photos = await readPhotoIds(body.new_photos, user, (await photoRules()).required);
   const kit = await saveKit(
     `WITH saved AS (
        INSERT INTO kits (kit_number, name, make_model, serial_number, location, holder, status,
@@ -58,9 +77,9 @@ async function create({ user, body }) {
      ), logged AS (
        INSERT INTO kit_events (kit_id, kit_number, user_name, action)
        SELECT id, kit_number, $15, 'added' FROM saved
-     )
-     SELECT ${COLUMNS} FROM saved`,
-    [...toParams(readKit(body)), user.name]
+     ), attached AS (${attachPhotos('$16')})
+     SELECT id FROM saved`,
+    [...toParams(wanted), user.name, photos]
   );
   return { kit };
 }
@@ -68,12 +87,14 @@ async function create({ user, body }) {
 async function update({ user, body }) {
   const id = requireId(body.id);
   const wanted = readKit(body);
-  const [current] = await db.run(`SELECT ${COLUMNS} FROM kits WHERE id = $1`, [id]);
+  const photos = await readPhotoIds(body.new_photos, user, false);
+  const current = await getKit(id);
   if (!current) throw new HttpError(404, 'That kit is no longer in the register.');
   if (current.version !== body.version) throw new HttpError(409, CONFLICT);
   // While a kit is out, only its gate pass decides who has it.
   const next = current.pass_id ? { ...wanted, status: current.status, holder: current.holder } : wanted;
-  const changes = changesBetween(current, next);
+  const added = photos.length ? [{ label: 'Photos added', from: '', to: String(photos.length) }] : [];
+  const changes = [...changesBetween(current, next), ...added];
   if (!changes.length) return { kit: current };
 
   const kit = await saveKit(
@@ -87,9 +108,9 @@ async function update({ user, body }) {
      ), logged AS (
        INSERT INTO kit_events (kit_id, kit_number, user_name, action, changes)
        SELECT id, kit_number, $17, 'changed', $18::text::jsonb FROM saved
-     )
-     SELECT ${COLUMNS} FROM saved`,
-    [...toParams(next), id, current.version, user.name, JSON.stringify(changes)]
+     ), attached AS (${attachPhotos('$19')})
+     SELECT id FROM saved`,
+    [...toParams(next), id, current.version, user.name, JSON.stringify(changes), photos]
   );
   if (!kit) throw new HttpError(409, CONFLICT);
   return { kit };
@@ -97,7 +118,8 @@ async function update({ user, body }) {
 
 async function remove({ user, body }) {
   const [gone] = await db.run(
-    `WITH gone AS (DELETE FROM kits WHERE id = $1 AND pass_id IS NULL RETURNING id, kit_number)
+    `WITH gone AS (DELETE FROM kits WHERE id = $1 AND pass_id IS NULL RETURNING id, kit_number),
+     loose AS (UPDATE photos SET kit_id = NULL FROM gone WHERE photos.kit_id = gone.id)
      INSERT INTO kit_events (kit_id, kit_number, user_name, action)
      SELECT id, kit_number, $2, 'deleted' FROM gone RETURNING kit_id`,
     [requireId(body.id), user.name]
